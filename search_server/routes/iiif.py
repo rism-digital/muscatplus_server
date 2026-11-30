@@ -5,11 +5,13 @@ from sanic.exceptions import SanicException
 from sanic.log import logger
 from small_asc.client import SolrError
 
-from search_server.helpers.identifiers import get_site
+from search_server.helpers.identifiers import get_identifier, get_site
 from search_server.negotiation import negotiate_media_type
+from search_server.resources.iiif import people as people_collections
 from search_server.resources.iiif.collections import (
     IIIF_CONTEXT,
     build_institution,
+    build_institutions,
     build_material,
     build_root,
 )
@@ -45,7 +47,9 @@ async def prepare_request(req):
     if req.method == "OPTIONS":
         return response.empty(status=204)
 
-    if not req.path.endswith("/"):
+    if req.path in {"/iiif/collections", "/iiif/collections/"}:
+        return response.redirect(get_identifier(req, "iiif.info"), status=308)
+    if req.path != "/iiif/collections/info.json" and not req.path.endswith("/"):
         suffix = f"?{req.query_string}" if req.query_string else ""
         return response.redirect(f"{get_site(req)}{req.path}/{suffix}", status=308)
     req.ctx.iiif_media_type = negotiate_media_type(
@@ -74,7 +78,89 @@ def send_collection(req, data: dict) -> response.HTTPResponse:
 
 @iiif_blueprint.route("/", methods=["GET", "HEAD", "OPTIONS"], strict_slashes=False)
 async def root(req):
+    return response.redirect(get_identifier(req, "iiif.info"), status=308)
+
+
+@iiif_blueprint.route(
+    "/info.json", methods=["GET", "HEAD", "OPTIONS"], strict_slashes=True
+)
+async def info(req):
     return send_collection(req, await build_root(req))
+
+
+@iiif_blueprint.route(
+    "/institutions/", methods=["GET", "HEAD", "OPTIONS"], strict_slashes=False
+)
+async def institutions(req):
+    return send_collection(req, await build_institutions(req))
+
+
+@iiif_blueprint.route(
+    "/people/", methods=["GET", "HEAD", "OPTIONS"], strict_slashes=False
+)
+async def people(req):
+    return send_collection(req, await people_collections.build_people(req))
+
+
+@iiif_blueprint.route(
+    "/people/pages/<page:str>/",
+    methods=["GET", "HEAD", "OPTIONS"],
+    strict_slashes=False,
+)
+async def people_page(req, page: str):
+    return send_collection(req, await people_collections.build_people(req, page))
+
+
+@iiif_blueprint.route(
+    "/people/<person_id:str>/",
+    methods=["GET", "HEAD", "OPTIONS"],
+    strict_slashes=False,
+)
+async def person(req, person_id: str):
+    return send_collection(req, await people_collections.build_person(req, person_id))
+
+
+@iiif_blueprint.route(
+    "/people/<person_id:str>/<relationship:str>/",
+    methods=["GET", "HEAD", "OPTIONS"],
+    strict_slashes=False,
+)
+async def person_relationship(req, person_id: str, relationship: str):
+    return send_collection(
+        req, await people_collections.build_relationship(req, person_id, relationship)
+    )
+
+
+@iiif_blueprint.route(
+    "/people/<person_id:str>/<relationship:str>/<material:str>/",
+    methods=["GET", "HEAD", "OPTIONS"],
+    strict_slashes=False,
+)
+async def person_material(req, person_id: str, relationship: str, material: str):
+    return send_collection(
+        req,
+        await people_collections.build_material(req, person_id, relationship, material),
+    )
+
+
+@iiif_blueprint.route(
+    "/people/<person_id:str>/<relationship:str>/<material:str>/<page:str>/",
+    methods=["GET", "HEAD", "OPTIONS"],
+    strict_slashes=False,
+)
+async def person_subdivision(
+    req,
+    person_id: str,
+    relationship: str,
+    material: str,
+    page: str,
+):
+    return send_collection(
+        req,
+        await people_collections.build_material(
+            req, person_id, relationship, material, page
+        ),
+    )
 
 
 @iiif_blueprint.route(

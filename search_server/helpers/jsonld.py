@@ -217,6 +217,7 @@ __RECORD_HISTORY = {
 RISM_JSONLD_DEFAULT_CONTEXT: ContextDocument = {**__BASE_CONTEXT}
 RISM_JSONLD_PERSON_CONTEXT: ContextDocument = {
     **__BASE_CONTEXT,
+    "iiifCollection": {"@id": "rism:iiifCollection", "@type": "@id"},
     **__RELATIONSHIPS,
     **__TYPE_LABEL,
     **__SECTION_LABEL,
@@ -289,6 +290,7 @@ RISM_JSONLD_PERSON_CONTEXT: ContextDocument = {
 
 RISM_JSONLD_INSTITUTION_CONTEXT: ContextDocument = {
     **__BASE_CONTEXT,
+    "iiifCollection": {"@id": "rism:iiifCollection", "@type": "@id"},
     **__RELATIONSHIPS,
     **__TYPE_LABEL,
     **__SECTION_LABEL,

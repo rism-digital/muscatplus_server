@@ -1,7 +1,7 @@
 """Query-driven IIIF Collections, independent of RISM JSON-LD serializers."""
 
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from copy import deepcopy
 
 from sanic.exceptions import NotFound
@@ -23,6 +23,12 @@ MATERIAL_LABEL_KEYS = {
     "other": "records.other",
 }
 QUERY_PAGE_SIZE = 1000
+ELIGIBLE_HOLDING_FILTERS = [
+    "type:holding",
+    "iiif_manifest_uris_sm:*",
+    "-project_s:*",
+    "institution_id:*",
+]
 MANIFEST_FIELDS = [
     "id",
     "source_id",
@@ -47,12 +53,7 @@ def selection(
     """Select eligible holdings, optionally restricted by material/institution."""
     if material is not None and material not in MATERIALS:
         raise NotFound("Unknown IIIF material collection")
-    filters = [
-        "type:holding",
-        "iiif_manifest_uris_sm:*",
-        "-project_s:*",
-        "institution_id:*",
-    ]
+    filters = ELIGIBLE_HOLDING_FILTERS.copy()
     if material == "prints":
         filters.append("source_type_s:printed")
     elif material == "manuscripts":
@@ -173,9 +174,18 @@ async def institution_directory(
 
 def root_reference(req) -> dict:
     return {
-        "id": get_identifier(req, "iiif.root").rstrip("/") + "/",
+        "id": get_identifier(req, "iiif.info"),
         "type": "Collection",
         "label": {"en": ["RISM Online IIIF collections"]},
+    }
+
+
+def directory_reference(req, directory: str) -> dict:
+    key = "records.person" if directory == "people" else "records.institution"
+    return {
+        "id": get_identifier(req, f"iiif.{directory}").rstrip("/") + "/",
+        "type": "Collection",
+        "label": req.ctx.translations[key],
     }
 
 
@@ -190,7 +200,19 @@ def institution_reference(req, institution_id: str, label: dict) -> dict:
     }
 
 
-def material_reference(req, institution_id: str, material: str) -> dict:
+def material_label(req, material: str, total: int | None = None) -> dict:
+    labels = req.ctx.translations[MATERIAL_LABEL_KEYS[material]]
+    if total is None:
+        return labels
+    return {
+        lang: [f"{value} ({total:,})" for value in values]
+        for lang, values in labels.items()
+    }
+
+
+def material_reference(
+    req, institution_id: str, material: str, total: int | None = None
+) -> dict:
     return {
         "id": get_identifier(
             req,
@@ -200,30 +222,34 @@ def material_reference(req, institution_id: str, material: str) -> dict:
         ).rstrip("/")
         + "/",
         "type": "Collection",
-        "label": req.ctx.translations[MATERIAL_LABEL_KEYS[material]],
+        "label": material_label(req, material, total),
     }
 
 
-def subdivision_reference(
-    req, institution_id: str, material: str, page: int, total: int
+def numbered_reference(
+    req,
+    parent: dict,
+    page: int,
+    total: int,
+    route: str,
+    params: dict,
+    label: dict | None = None,
 ) -> dict:
     size = subdivision_size(req)
     start = (page - 1) * size + 1
     end = min(page * size, total)
-    parent = material_reference(req, institution_id, material)
     return {
         "id": get_identifier(
             req,
-            "iiif.subdivision",
-            institution_id=institution_id,
-            material=material,
+            route,
             page=str(page),
+            **params,
         ).rstrip("/")
         + "/",
         "type": "Collection",
         "label": {
             lang: [f"{value} {start}–{end}" for value in values]
-            for lang, values in parent["label"].items()
+            for lang, values in (parent["label"] if label is None else label).items()
         },
     }
 
@@ -252,10 +278,21 @@ def manifest_label(doc: dict, translations: dict) -> dict:
 
 
 async def manifest_references(req, institution_id: str, material: str) -> list[dict]:
+    return await manifest_items(req, selection(material, institution_id))
+
+
+async def manifest_items(
+    req,
+    filters: list[str],
+    fields: list[str] | None = None,
+    labeler: Callable[[dict, dict], dict] = manifest_label,
+) -> list[dict]:
+    if fields is None:
+        fields = MANIFEST_FIELDS.copy()
     references = []
     seen: set[str] = set()
-    async for doc in documents(selection(material, institution_id), MANIFEST_FIELDS):
-        label = manifest_label(doc, req.ctx.translations)
+    async for doc in documents(filters, fields):
+        label = labeler(doc, req.ctx.translations)
         uris = doc.get("iiif_manifest_uris_sm", [])
         if not isinstance(uris, list) or any(
             not isinstance(uri, str) or not uri for uri in uris
@@ -271,13 +308,24 @@ async def manifest_references(req, institution_id: str, material: str) -> list[d
 
 
 async def build_root(req) -> dict:
+    return collection(
+        root_reference(req),
+        [
+            directory_reference(req, directory)
+            for directory in ("people", "institutions")
+        ],
+    )
+
+
+async def build_institutions(req) -> dict:
     memberships, labels = await institution_directory()
     ids = sorted(
         memberships, key=lambda ident: (next(iter(labels[ident].values()))[0], ident)
     )
     return collection(
-        root_reference(req),
+        directory_reference(req, "institutions"),
         [institution_reference(req, ident, labels[ident]) for ident in ids],
+        root_reference(req),
     )
 
 
@@ -288,11 +336,16 @@ async def build_institution(req, institution_id: str) -> dict:
     result = collection(
         institution_reference(req, institution_id, labels[institution_id]),
         [
-            material_reference(req, institution_id, material)
+            material_reference(
+                req,
+                institution_id,
+                material,
+                len(await manifest_references(req, institution_id, material)),
+            )
             for material in MATERIALS
             if material in memberships[institution_id]
         ],
-        root_reference(req),
+        directory_reference(req, "institutions"),
     )
     result["homepage"] = [
         {
@@ -312,37 +365,66 @@ async def build_material(
 ) -> dict:
     if material not in MATERIALS:
         raise NotFound("Unknown IIIF material collection")
-    number = None
-    if page is not None:
-        try:
-            number = int(page)
-        except ValueError:
-            raise NotFound("Unknown IIIF subdivision") from None
-        if number < 1 or page != str(number):
-            raise NotFound("Unknown IIIF subdivision")
     references = await manifest_references(req, institution_id, material)
     if not references:
         raise NotFound("Unknown or empty IIIF material collection")
-    total = len(references)
+    parent = None
+    if page is None:
+        _, labels = await institution_directory(institution_id)
+        parent = institution_reference(req, institution_id, labels[institution_id])
+    return collection_listing(
+        req,
+        material_reference(req, institution_id, material, len(references)),
+        references,
+        parent,
+        page,
+        "iiif.subdivision",
+        {"institution_id": institution_id, "material": material},
+        page_label=material_label(req, material),
+    )
+
+
+def page_number(page: str | None) -> int | None:
+    if page is None:
+        return None
+    try:
+        number = int(page)
+    except ValueError:
+        raise NotFound("Unknown IIIF subdivision") from None
+    if number < 1 or page != str(number):
+        raise NotFound("Unknown IIIF subdivision")
+    return number
+
+
+def collection_listing(
+    req,
+    reference: dict,
+    items: list[dict],
+    parent: dict | None,
+    page: str | None,
+    page_route: str,
+    params: dict,
+    page_label: dict | None = None,
+) -> dict:
+    """Subdivide an already ordered, deduplicated list of references."""
+    number = page_number(page)
+    total = len(items)
     size = subdivision_size(req)
-    parent = material_reference(req, institution_id, material)
     if number is not None:
         if total <= size or (number - 1) * size >= total:
             raise NotFound("Unknown IIIF subdivision")
         return collection(
-            subdivision_reference(req, institution_id, material, number, total),
-            references[(number - 1) * size : number * size],
-            parent,
+            numbered_reference(
+                req, reference, number, total, page_route, params, page_label
+            ),
+            items[(number - 1) * size : number * size],
+            reference,
         )
-    _, labels = await institution_directory(institution_id)
-    items = references
     if total > size:
         items = [
-            subdivision_reference(req, institution_id, material, number, total)
+            numbered_reference(
+                req, reference, number, total, page_route, params, page_label
+            )
             for number in range(1, (total + size - 1) // size + 1)
         ]
-    return collection(
-        parent,
-        items,
-        institution_reference(req, institution_id, labels[institution_id]),
-    )
+    return collection(reference, items, parent)

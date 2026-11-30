@@ -14,11 +14,13 @@ from search_server.resources.institutions.base_institution import BaseInstitutio
 from search_server.resources.shared.digital_objects import DigitalObjectsSection
 from search_server.resources.shared.external_authority import ExternalAuthoritiesSection
 from search_server.resources.shared.external_resources import ExternalResourcesSection
+from search_server.resources.shared.iiif_collection import authority_collection
 from search_server.resources.shared.notes import NotesSection
 from search_server.resources.shared.relationship import RelationshipsSection
 
 
 class Institution(BaseInstitution):
+    iiif_collection = ypres.MethodField(label="iiifCollection")
     location = ypres.MethodField()
     sources = ypres.MethodField()
     external_authorities = ypres.MethodField(label="externalAuthorities")
@@ -28,6 +30,9 @@ class Institution(BaseInstitution):
     digital_objects = ypres.MethodField(label="digitalObjects")
     contributions = ypres.MethodField()
     properties = ypres.MethodField()
+
+    async def get_iiif_collection(self, obj: SolrResult) -> dict | None:
+        return await authority_collection(obj, self.context, "institution")
 
     async def get_sources(self, obj: SolrResult) -> dict | None:
         institution_id = obj["institution_id"]

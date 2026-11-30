@@ -82,6 +82,15 @@ def mock_endpoint_boundaries(mocker):
         return True
 
     mocker.patch("search_server.server.handle_front_request", side_effect=fake_front)
+    async def fake_iiif(_req, *args):
+        return {"type": "Collection", "items": []}
+
+    for name in ("build_root", "build_institutions", "build_institution", "build_material"):
+        mocker.patch(f"search_server.routes.iiif.{name}", side_effect=fake_iiif)
+    for name in ("build_people", "build_person", "build_relationship", "build_material"):
+        mocker.patch(
+            f"search_server.routes.iiif.people_collections.{name}", side_effect=fake_iiif
+        )
     mocker.patch("search_server.server.SolrConnection", FakeServerSolrConnection)
 
     for patch_target in (

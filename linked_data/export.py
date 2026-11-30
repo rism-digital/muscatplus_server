@@ -34,12 +34,15 @@ from search_server.helpers.jsonld import (
 from search_server.helpers.languages import filter_languages, load_translations
 from search_server.helpers.linked_data import (
     to_ntriples as to_ntriples_pyoxigraph,
+)
+from search_server.helpers.linked_data import (
     to_turtle as to_turtle_pyoxigraph,
 )
 from search_server.resources.institutions.institution import Institution
 from search_server.resources.people.person import Person
 from search_server.resources.places.place import Place
 from search_server.resources.publications.publication import Publication
+from search_server.resources.shared.iiif_collection import eligible_authority_ids
 from search_server.resources.sources.full_source import FullSource
 from search_server.resources.works.full_work import FullWork
 from search_server.server import app
@@ -245,6 +248,7 @@ async def serialize_doc(
     ctx_val: dict[str, Any],
     session: Client,
     output_format: str,
+    iiif_eligible_ids: set[str] | None = None,
 ) -> tuple[str, StageTimings]:
     timings = StageTimings()
 
@@ -253,7 +257,12 @@ async def serialize_doc(
     serialize_started_at = timeit.default_timer()
     serialized = await serializer_cls(
         expanded_doc,
-        context={"request": req, "direct_request": True, "client": session},
+        context={
+            "request": req,
+            "direct_request": True,
+            "client": session,
+            "iiif_eligible_ids": iiif_eligible_ids,
+        },
     ).serialized
     timings.serialize_seconds = timeit.default_timer() - serialize_started_at
 
@@ -315,6 +324,11 @@ async def run_worker_async(
         .read_timeout(timedelta(seconds=20))
         .build()
     ) as session:
+        iiif_ids = (
+            await eligible_authority_ids(record_type, client=session)
+            if record_type in ("person", "institution")
+            else None
+        )
         sem = asyncio.Semaphore(max(concurrency, 1))
         pending: set[asyncio.Task] = set()
 
@@ -324,7 +338,7 @@ async def run_worker_async(
             async with sem:
                 try:
                     rdf_output, doc_timings = await serialize_doc(
-                        doc, serializer_cls, ctx_val, session, output_format
+                        doc, serializer_cls, ctx_val, session, output_format, iiif_ids
                     )
                     return rdf_output, doc_timings, None
                 except Exception as err:

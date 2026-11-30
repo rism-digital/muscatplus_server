@@ -16,12 +16,14 @@ from search_server.resources.people.base_person import BasePerson
 from search_server.resources.shared.digital_objects import DigitalObjectsSection
 from search_server.resources.shared.external_authority import ExternalAuthoritiesSection
 from search_server.resources.shared.external_resources import ExternalResourcesSection
+from search_server.resources.shared.iiif_collection import authority_collection
 from search_server.resources.shared.notes import NotesSection
 from search_server.resources.shared.relationship import RelationshipsSection
 from search_server.resources.sources.works import WorksSection
 
 
 class Person(BasePerson):
+    iiif_collection = ypres.MethodField(label="iiifCollection")
     biographical_details = ypres.MethodField(label="biographicalDetails")
     external_authorities = ypres.MethodField(label="externalAuthorities")
     name_variants = ypres.MethodField(label="nameVariants")
@@ -32,6 +34,9 @@ class Person(BasePerson):
     external_resources = ypres.MethodField(label="externalResources")
     digital_objects = ypres.MethodField(label="digitalObjects")
     properties = ypres.MethodField()
+
+    async def get_iiif_collection(self, obj: SolrResult) -> dict | None:
+        return await authority_collection(obj, self.context, "person")
 
     def get_biographical_details(self, obj: SolrResult) -> dict | None:
         bio_details: dict = BiographicalDetails(

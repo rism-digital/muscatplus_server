@@ -31,6 +31,7 @@ PREFIXES = {
     "foaf": "http://xmlns.com/foaf/0.1/",
     "geo": "http://www.w3.org/2003/01/geo/wgs84_pos#",
     "geojson": "https://purl.org/geojson/vocab#",
+    "iiif_prezi": "http://iiif.io/api/presentation/3#",
     "owl": "http://www.w3.org/2002/07/owl#",
     "pmo": "http://performedmusicontology.org/ontology/",
     "rdf": "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
@@ -642,6 +643,12 @@ BASE_PROPERTY_METADATA = {
     "rism:digitalObjects": {
         "label": "digital objects section",
         "range": ["rism:DigitalObjectsSection"],
+    },
+    "rism:iiifCollection": {
+        "label": "IIIF collection",
+        "comment": "Links a person or institution to a nonempty IIIF Presentation 3 Collection of digitized sources selected from eligible RISM holdings. This does not imply ownership by a person.",
+        "range": ["iiif_prezi:Collection"],
+        "query_patterns": ["?authority rism:iiifCollection ?collection ."],
     },
     "rism:hasDigitalObject": {
         "label": "has digital object",
