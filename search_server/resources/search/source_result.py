@@ -62,6 +62,11 @@ class SourceSearchResult(ypres.DictSerializer):
             "creator_name_s": ("sourceComposer", "records.composer_author", None),
             "date_statements_sm": ("dateStatements", "records.dates", None),
             "num_source_members_i": ("numItems", "records.items_in_source", None),
+            "num_inventory_items_i": (
+                "numInventoryItems",
+                "records.inventory_items",
+                None,
+            ),
             "material_source_types_sm": (
                 "materialSourceTypes",
                 "records.source_type",
