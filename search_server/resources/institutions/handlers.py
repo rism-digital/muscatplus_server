@@ -30,7 +30,7 @@ def _prepare_query(
         request_compiler = SearchRequest(req, probe=probe)
         request_compiler.filters += [
             "type:source",
-            f"holding_institutions_ids:institution_{institution_id} OR related_institutions_ids:institution_{institution_id}",
+            f"all_related_institutions_ids:institution_{institution_id}",
         ]
 
         solr_params = request_compiler.compile()
