@@ -229,7 +229,7 @@ _PERSON_INSTITUTION_RELATIONSHIP_LABELS_MAP = {
     "lbt": "records.librettist",
     "lse": "records.licensee",
     "ltg": "records.lithographer",
-    "lyr": "records.lyricist",
+    "lyr": "records.text_author",
     "oth": "records.other",
     "pat": "records.patron",
     "pbl": "records.publisher",
